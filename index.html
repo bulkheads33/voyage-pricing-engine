@@ -1,0 +1,1532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RC Maritime | Spot Voyage Pricing Engine</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root {
+    --ocean-deep: #0a1628;
+    --ocean-mid: #0f2847;
+    --ocean-light: #163a5f;
+    --accent-cyan: #00d4ff;
+    --accent-teal: #00e5c4;
+    --accent-gold: #fbbf24;
+    --accent-coral: #f97066;
+    --accent-violet: #a78bfa;
+    --accent-sky: #38bdf8;
+    --glass-bg: rgba(15, 40, 71, 0.6);
+    --glass-border: rgba(0, 212, 255, 0.15);
+    --text-primary: #e8f0fe;
+    --text-secondary: #94a8c7;
+    --text-dim: #5a7194;
+    --glow-cyan: 0 0 20px rgba(0, 212, 255, 0.3);
+    --glow-teal: 0 0 20px rgba(0, 229, 196, 0.3);
+    --glow-gold: 0 0 20px rgba(251, 191, 36, 0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Inter', -apple-system, sans-serif;
+    background: var(--ocean-deep);
+    color: var(--text-primary);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated ocean background */
+  .ocean-bg {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden;
+    background: linear-gradient(180deg, #060e1a 0%, #0a1628 30%, #0f2847 70%, #0d2240 100%);
+  }
+  .ocean-bg::before {
+    content: ''; position: absolute; inset: -50%;
+    background: radial-gradient(ellipse at 20% 50%, rgba(0,212,255,0.06) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 20%, rgba(0,229,196,0.04) 0%, transparent 50%),
+                radial-gradient(ellipse at 50% 80%, rgba(167,139,250,0.03) 0%, transparent 50%);
+    animation: drift 20s ease-in-out infinite alternate;
+  }
+  @keyframes drift { 0% { transform: translate(0,0) rotate(0deg); } 100% { transform: translate(-3%,2%) rotate(1deg); } }
+
+  /* Grid lines */
+  .grid-overlay {
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 60px 60px;
+    mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
+  }
+
+  /* Floating particles */
+  .particles { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  .particle {
+    position: absolute; border-radius: 50%;
+    background: var(--accent-cyan); opacity: 0;
+    animation: float-particle linear infinite;
+  }
+  @keyframes float-particle {
+    0% { opacity: 0; transform: translateY(100vh) scale(0); }
+    10% { opacity: 0.6; }
+    90% { opacity: 0.6; }
+    100% { opacity: 0; transform: translateY(-10vh) scale(1); }
+  }
+
+  .app { position: relative; z-index: 1; }
+
+  /* Header */
+  .header {
+    text-align: center; padding: 60px 20px 40px;
+    position: relative;
+  }
+  .header::after {
+    content: ''; position: absolute; bottom: 0; left: 50%;
+    transform: translateX(-50%); width: 200px; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent-cyan), transparent);
+  }
+  .logo-badge {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 8px 20px; border-radius: 40px;
+    background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.2);
+    font-size: 0.8rem; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--accent-cyan); margin-bottom: 24px;
+  }
+  .logo-badge svg { width: 18px; height: 18px; }
+  .header h1 {
+    font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 800;
+    background: linear-gradient(135deg, var(--text-primary) 0%, var(--accent-cyan) 50%, var(--accent-teal) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text; line-height: 1.2; margin-bottom: 16px;
+  }
+  .header p {
+    font-size: 1.1rem; color: var(--text-secondary); max-width: 700px;
+    margin: 0 auto; line-height: 1.7;
+  }
+
+  /* Navigation tabs */
+  .view-tabs {
+    display: flex; justify-content: center; gap: 8px;
+    padding: 30px 20px 10px; flex-wrap: wrap;
+  }
+  .view-tab {
+    padding: 10px 24px; border-radius: 10px; cursor: pointer;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    color: var(--text-secondary); font-size: 0.9rem; font-weight: 500;
+    transition: all 0.3s ease; backdrop-filter: blur(10px);
+  }
+  .view-tab:hover { border-color: var(--accent-cyan); color: var(--text-primary); }
+  .view-tab.active {
+    background: linear-gradient(135deg, rgba(0,212,255,0.15), rgba(0,229,196,0.1));
+    border-color: var(--accent-cyan); color: var(--accent-cyan);
+    box-shadow: var(--glow-cyan);
+  }
+
+  /* Main content */
+  .main { max-width: 1400px; margin: 0 auto; padding: 20px; }
+  .view { display: none; animation: fadeIn 0.5s ease; }
+  .view.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* ============ FLOW VIEW ============ */
+  .flow-container { position: relative; padding: 40px 0; }
+
+  /* User Input Banner */
+  .user-input-banner {
+    display: flex; align-items: center; justify-content: center; gap: 40px;
+    padding: 30px 40px; border-radius: 20px; margin-bottom: 50px;
+    background: linear-gradient(135deg, rgba(0,212,255,0.1), rgba(0,229,196,0.05));
+    border: 1px solid rgba(0,212,255,0.25); position: relative;
+    overflow: hidden;
+  }
+  .user-input-banner::before {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 30% 50%, rgba(0,212,255,0.1), transparent 70%);
+  }
+  .input-item {
+    display: flex; align-items: center; gap: 14px; z-index: 1;
+  }
+  .input-icon {
+    width: 52px; height: 52px; border-radius: 14px; display: flex;
+    align-items: center; justify-content: center; font-size: 1.5rem;
+    background: rgba(0,212,255,0.15); border: 1px solid rgba(0,212,255,0.3);
+  }
+  .input-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1.5px; color: var(--accent-cyan); }
+  .input-value { font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
+  .input-plus { font-size: 1.8rem; color: var(--text-dim); z-index: 1; }
+
+  /* Flow Arrow */
+  .flow-arrow {
+    display: flex; justify-content: center; padding: 12px 0; position: relative;
+  }
+  .flow-arrow svg { filter: drop-shadow(0 0 8px rgba(0,212,255,0.4)); }
+  .flow-arrow .pulse-line {
+    stroke-dasharray: 8 4; animation: dash-flow 1.5s linear infinite;
+  }
+  @keyframes dash-flow { to { stroke-dashoffset: -24; } }
+
+  /* Step Card */
+  .step-card {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 30px;
+    padding: 30px; border-radius: 20px; margin-bottom: 10px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    backdrop-filter: blur(12px); cursor: pointer;
+    transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    position: relative; overflow: hidden;
+  }
+  .step-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--step-color, var(--accent-cyan)), transparent);
+    opacity: 0; transition: opacity 0.3s;
+  }
+  .step-card:hover { transform: translateY(-3px); border-color: var(--step-color, var(--accent-cyan)); }
+  .step-card:hover::before { opacity: 1; }
+  .step-card.expanded { grid-template-columns: 1fr; }
+
+  .step-header { display: flex; align-items: flex-start; gap: 16px; }
+  .step-number {
+    min-width: 42px; height: 42px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 0.95rem;
+    background: var(--step-color, var(--accent-cyan)); color: var(--ocean-deep);
+  }
+  .step-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 6px; }
+  .step-subtitle { font-size: 0.9rem; color: var(--text-secondary); line-height: 1.6; }
+  .step-detail {
+    display: none; grid-column: 1 / -1; padding-top: 20px;
+    border-top: 1px solid var(--glass-border);
+    animation: slideDown 0.3s ease;
+  }
+  .step-card.expanded .step-detail { display: block; }
+  @keyframes slideDown { from { opacity: 0; max-height: 0; } to { opacity: 1; max-height: 600px; } }
+
+  .step-detail h4 {
+    font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1.5px;
+    color: var(--accent-cyan); margin-bottom: 12px;
+  }
+  .step-detail p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 16px; font-size: 0.95rem; }
+
+  /* Data source pills */
+  .data-sources { display: flex; flex-wrap: wrap; gap: 8px; }
+  .data-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 14px; border-radius: 8px; font-size: 0.8rem;
+    background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.2);
+    color: var(--accent-cyan); transition: all 0.2s;
+  }
+  .data-pill:hover { background: rgba(0,212,255,0.15); transform: scale(1.05); }
+  .data-pill .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor; animation: pulse-dot 2s infinite;
+  }
+  @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  /* Right side - visual/diagram */
+  .step-visual {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 140px; border-radius: 14px;
+    background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.05);
+    position: relative; overflow: hidden;
+  }
+  .step-visual canvas { width: 100%; height: 100%; }
+
+  /* Click hint */
+  .click-hint {
+    position: absolute; bottom: 10px; right: 14px;
+    font-size: 0.7rem; color: var(--text-dim);
+    display: flex; align-items: center; gap: 4px;
+  }
+
+  /* ============ DATABASE VIEW ============ */
+  .db-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px; padding: 20px 0;
+  }
+  .db-card {
+    padding: 24px; border-radius: 16px; background: var(--glass-bg);
+    border: 1px solid var(--glass-border); backdrop-filter: blur(12px);
+    transition: all 0.3s; cursor: pointer; position: relative; overflow: hidden;
+  }
+  .db-card::after {
+    content: ''; position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(circle at 50% 0%, var(--db-color, rgba(0,212,255,0.1)), transparent 70%);
+    transition: opacity 0.3s;
+  }
+  .db-card:hover { transform: translateY(-4px); border-color: var(--db-color, var(--accent-cyan)); }
+  .db-card:hover::after { opacity: 1; }
+  .db-card > * { position: relative; z-index: 1; }
+
+  .db-icon {
+    width: 48px; height: 48px; border-radius: 12px; margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.3rem; background: rgba(0,212,255,0.1);
+    border: 1px solid rgba(0,212,255,0.2);
+  }
+  .db-card h3 { font-size: 1.1rem; font-weight: 700; margin-bottom: 6px; }
+  .db-card .db-type {
+    display: inline-block; padding: 3px 10px; border-radius: 6px;
+    font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+  .db-type.internal { background: rgba(0,229,196,0.15); color: var(--accent-teal); }
+  .db-type.external { background: rgba(167,139,250,0.15); color: var(--accent-violet); }
+  .db-type.hybrid { background: rgba(251,191,36,0.15); color: var(--accent-gold); }
+  .db-card p { color: var(--text-secondary); font-size: 0.9rem; line-height: 1.6; }
+  .db-fields {
+    margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--glass-border);
+  }
+  .db-fields h4 {
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--text-dim); margin-bottom: 8px;
+  }
+  .db-field-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .db-field {
+    font-family: 'JetBrains Mono', monospace; font-size: 0.75rem;
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(255,255,255,0.05); color: var(--text-secondary);
+  }
+
+  .feeds-to {
+    margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  }
+  .feeds-label {
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--text-dim); margin-right: 4px;
+  }
+  .feed-tag {
+    padding: 3px 10px; border-radius: 6px; font-size: 0.75rem;
+    background: rgba(56,189,248,0.1); color: var(--accent-sky);
+    border: 1px solid rgba(56,189,248,0.2);
+  }
+
+  /* ============ ENGINE VIEW ============ */
+  .engine-flow { padding: 20px 0; }
+  .engine-card {
+    display: grid; grid-template-columns: 80px 1fr 200px;
+    gap: 20px; align-items: center;
+    padding: 24px; border-radius: 16px; margin-bottom: 16px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    backdrop-filter: blur(12px); transition: all 0.3s; cursor: pointer;
+  }
+  .engine-card:hover { transform: translateX(6px); border-color: var(--engine-color, var(--accent-cyan)); }
+
+  .engine-icon-wrap {
+    width: 64px; height: 64px; border-radius: 16px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--engine-color, var(--accent-cyan)); position: relative;
+  }
+  .engine-icon-wrap svg { width: 28px; height: 28px; }
+  .engine-icon-wrap::after {
+    content: ''; position: absolute; inset: -4px;
+    border-radius: 20px; border: 2px solid var(--engine-color, var(--accent-cyan));
+    opacity: 0.3; animation: engine-pulse 3s ease-in-out infinite;
+  }
+  @keyframes engine-pulse { 0%,100% { opacity: 0.3; transform: scale(1); } 50% { opacity: 0.1; transform: scale(1.1); } }
+
+  .engine-info h3 { font-size: 1.1rem; font-weight: 700; margin-bottom: 4px; }
+  .engine-info p { font-size: 0.9rem; color: var(--text-secondary); line-height: 1.5; }
+
+  .engine-io {
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .io-section h5 {
+    font-size: 0.65rem; text-transform: uppercase; letter-spacing: 1.5px;
+    color: var(--text-dim); margin-bottom: 4px;
+  }
+  .io-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .io-tag {
+    font-size: 0.7rem; padding: 2px 8px; border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .io-tag.input { background: rgba(0,212,255,0.1); color: var(--accent-cyan); }
+  .io-tag.output { background: rgba(0,229,196,0.1); color: var(--accent-teal); }
+
+  .engine-detail {
+    display: none; grid-column: 1 / -1; padding-top: 16px;
+    border-top: 1px solid var(--glass-border);
+  }
+  .engine-card.expanded .engine-detail { display: block; }
+  .engine-detail .formula-box {
+    padding: 16px; border-radius: 10px; margin-top: 10px;
+    background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.05);
+    font-family: 'JetBrains Mono', monospace; font-size: 0.85rem;
+    color: var(--accent-gold); line-height: 1.8;
+  }
+
+  /* ============ INTERACTIVE QUOTE VIEW ============ */
+  .quote-sim { max-width: 900px; margin: 0 auto; padding: 20px 0; }
+
+  .sim-panel {
+    padding: 30px; border-radius: 20px; margin-bottom: 24px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    backdrop-filter: blur(12px);
+  }
+  .sim-panel h3 {
+    font-size: 1rem; font-weight: 700; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .sim-panel h3 .badge {
+    padding: 3px 10px; border-radius: 6px; font-size: 0.7rem;
+    background: rgba(0,212,255,0.1); color: var(--accent-cyan);
+    font-weight: 600;
+  }
+
+  .sim-inputs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  }
+  .sim-field label {
+    display: block; font-size: 0.8rem; color: var(--text-secondary);
+    margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px;
+  }
+  .sim-field select, .sim-field input {
+    width: 100%; padding: 12px 16px; border-radius: 10px;
+    background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border);
+    color: var(--text-primary); font-size: 0.95rem; font-family: 'Inter', sans-serif;
+    outline: none; transition: border-color 0.2s;
+  }
+  .sim-field select:focus, .sim-field input:focus {
+    border-color: var(--accent-cyan);
+  }
+  .sim-field select option { background: var(--ocean-deep); }
+
+  .sim-btn {
+    grid-column: 1 / -1; padding: 14px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent-cyan), var(--accent-teal));
+    border: none; color: var(--ocean-deep); font-size: 1rem;
+    font-weight: 700; cursor: pointer; transition: all 0.3s;
+    letter-spacing: 0.5px; margin-top: 8px;
+  }
+  .sim-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(0,212,255,0.3); }
+
+  /* Results */
+  .sim-results { display: none; animation: fadeIn 0.5s; }
+  .sim-results.visible { display: block; }
+
+  .result-progress {
+    display: flex; gap: 4px; margin-bottom: 24px; padding: 0 4px;
+  }
+  .progress-step {
+    flex: 1; height: 4px; border-radius: 2px;
+    background: rgba(255,255,255,0.1); overflow: hidden;
+    position: relative;
+  }
+  .progress-step .fill {
+    position: absolute; inset: 0; border-radius: 2px;
+    background: var(--accent-cyan); transform: scaleX(0);
+    transform-origin: left; transition: transform 0.5s ease;
+  }
+  .progress-step.done .fill { transform: scaleX(1); }
+
+  .result-step-card {
+    padding: 20px 24px; border-radius: 14px; margin-bottom: 12px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    opacity: 0; transform: translateY(10px);
+    transition: all 0.4s ease;
+  }
+  .result-step-card.visible { opacity: 1; transform: translateY(0); }
+  .result-step-card .rs-header {
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .result-step-card .rs-label {
+    font-size: 0.85rem; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .result-step-card .rs-label .num {
+    width: 24px; height: 24px; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.7rem; font-weight: 700; background: rgba(0,212,255,0.15);
+    color: var(--accent-cyan);
+  }
+  .result-step-card .rs-value {
+    font-size: 1.1rem; font-weight: 700; font-family: 'JetBrains Mono', monospace;
+  }
+  .result-step-card .rs-detail {
+    font-size: 0.8rem; color: var(--text-dim); margin-top: 6px;
+  }
+
+  .result-total {
+    padding: 24px; border-radius: 16px; margin-top: 20px;
+    background: linear-gradient(135deg, rgba(0,212,255,0.1), rgba(0,229,196,0.05));
+    border: 1px solid rgba(0,212,255,0.3); text-align: center;
+  }
+  .result-total .label { font-size: 0.8rem; color: var(--accent-cyan); text-transform: uppercase; letter-spacing: 2px; }
+  .result-total .price {
+    font-size: 2.5rem; font-weight: 800; margin: 8px 0;
+    font-family: 'JetBrains Mono', monospace;
+    background: linear-gradient(135deg, var(--accent-cyan), var(--accent-teal));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  }
+  .result-total .range { font-size: 0.9rem; color: var(--text-secondary); }
+  .market-indicator {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 16px; border-radius: 8px; margin-top: 12px;
+    font-size: 0.85rem; font-weight: 600;
+  }
+  .market-indicator.tight { background: rgba(249,112,102,0.15); color: var(--accent-coral); }
+  .market-indicator.balanced { background: rgba(251,191,36,0.15); color: var(--accent-gold); }
+  .market-indicator.soft { background: rgba(0,229,196,0.15); color: var(--accent-teal); }
+
+  /* ============ OVERVIEW SANKEY-STYLE DIAGRAM ============ */
+  .overview-section { padding: 30px 0; }
+  .overview-canvas-wrap {
+    width: 100%; border-radius: 20px; overflow: hidden;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    backdrop-filter: blur(12px); position: relative;
+  }
+  #overviewCanvas { width: 100%; display: block; }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed; z-index: 100; pointer-events: none;
+    padding: 14px 18px; border-radius: 12px; max-width: 320px;
+    background: rgba(10,22,40,0.95); border: 1px solid var(--accent-cyan);
+    backdrop-filter: blur(20px); box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+    opacity: 0; transition: opacity 0.2s;
+    font-size: 0.85rem; line-height: 1.5; color: var(--text-secondary);
+  }
+  .tooltip.visible { opacity: 1; }
+  .tooltip h4 { color: var(--accent-cyan); margin-bottom: 6px; font-size: 0.9rem; }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    .step-card { grid-template-columns: 1fr; }
+    .engine-card { grid-template-columns: 60px 1fr; }
+    .engine-io { display: none; }
+    .sim-inputs { grid-template-columns: 1fr; }
+    .user-input-banner { flex-direction: column; gap: 16px; }
+    .db-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Legend */
+  .legend {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 20px;
+    padding: 16px 20px; margin-bottom: 20px; border-radius: 12px;
+    background: rgba(0,0,0,0.2); border: 1px solid var(--glass-border);
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-secondary); }
+  .legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+
+  /* Scroll indicator */
+  .scroll-indicator {
+    text-align: center; padding: 20px; color: var(--text-dim);
+    font-size: 0.8rem; animation: bob 2s ease-in-out infinite;
+  }
+  @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
+
+  /* Footer */
+  .footer {
+    text-align: center; padding: 40px 20px; margin-top: 40px;
+    border-top: 1px solid var(--glass-border);
+    color: var(--text-dim); font-size: 0.8rem;
+  }
+</style>
+</head>
+<body>
+
+<div class="ocean-bg"></div>
+<div class="grid-overlay"></div>
+<div class="particles" id="particles"></div>
+
+<div class="app">
+  <header class="header">
+    <div class="logo-badge">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12L7 3h10l5 9-5 9H7L2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      RC Maritime
+    </div>
+    <h1>Spot Voyage Pricing Engine</h1>
+    <p>An interactive guide to how AI builds a defensible freight quote from internal data &mdash; databases, calculation engines, and market intelligence working together.</p>
+  </header>
+
+  <nav class="view-tabs">
+    <div class="view-tab active" data-view="flow">Quote Flow</div>
+    <div class="view-tab" data-view="databases">Data Sources</div>
+    <div class="view-tab" data-view="engines">Calc Engines</div>
+    <div class="view-tab" data-view="simulator">Live Simulator</div>
+  </nav>
+
+  <main class="main">
+
+    <!-- ======= FLOW VIEW ======= -->
+    <section class="view active" id="view-flow">
+      <div class="scroll-indicator">Click any step to expand details &darr;</div>
+
+      <div class="flow-container">
+        <!-- User Input -->
+        <div class="user-input-banner">
+          <div class="input-item">
+            <div class="input-icon">&#x1F6A2;</div>
+            <div>
+              <div class="input-label">Vessel</div>
+              <div class="input-value">Selected from fleet list</div>
+            </div>
+          </div>
+          <div class="input-plus">+</div>
+          <div class="input-item">
+            <div class="input-icon">&#x1F4CD;</div>
+            <div>
+              <div class="input-label">Voyage Plan</div>
+              <div class="input-value">Load &amp; discharge ports</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 1 -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#00d4ff" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#00d4ff"/></svg></div>
+        <div class="step-card" style="--step-color: #00d4ff" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number">01</div>
+              <div>
+                <div class="step-title">Voyage Duration Engine</div>
+                <div class="step-subtitle">Breaks the voyage into loading, sea passage, and discharge time blocks using historical data.</div>
+              </div>
+            </div>
+            <div style="margin-top: 14px">
+              <div class="data-sources">
+                <span class="data-pill"><span class="dot"></span>AIS Database</span>
+                <span class="data-pill"><span class="dot"></span>SOF Records</span>
+                <span class="data-pill"><span class="dot"></span>Port Geofences</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual"><canvas id="canvas-step1"></canvas></div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>How it works</h4>
+            <p>The system queries the AIS subscription database, filtering by the vessel's IMO/MMSI number and geofenced port polygons. It pulls historical voyages for the same vessel (or sister ships) between the same ports and calculates average durations for each leg.</p>
+            <p>These are cross-referenced against electronic Statements of Fact (SOFs), which are the official records of port events: berthing, cargo ops start/finish, and sailing. When AIS data and SOF data diverge, the system flags potential port congestion or terminal throughput changes.</p>
+            <h4>Output</h4>
+            <p>Three time values: <strong>loading hours</strong>, <strong>sea passage hours</strong>, and <strong>discharge hours</strong> &mdash; the foundation of the entire cost model.</p>
+          </div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#a78bfa" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#a78bfa"/></svg></div>
+        <div class="step-card" style="--step-color: #a78bfa" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number" style="background: #a78bfa">02</div>
+              <div>
+                <div class="step-title">Market Benchmarking</div>
+                <div class="step-subtitle">Compares our vessel performance against similar tonnage on the same trade lane.</div>
+              </div>
+            </div>
+            <div style="margin-top: 14px">
+              <div class="data-sources">
+                <span class="data-pill"><span class="dot"></span>AIS (Market Vessels)</span>
+                <span class="data-pill"><span class="dot"></span>DWT Range Filter</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual"><canvas id="canvas-step2"></canvas></div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>How it works</h4>
+            <p>The engine pulls AIS data for similar-sized vessels (configurable DWT range, e.g. +/- 10%) on the same trade lane. It compares our vessel's loading, transit, and discharge times against market averages.</p>
+            <p>This reveals competitive positioning: if our average loading time is 36 hours but the market average is 28 hours, that gap directly impacts voyage cost and quoting competitiveness.</p>
+            <h4>Output</h4>
+            <p><strong>Benchmark comparison</strong>: our vessel vs. market average per leg, with a performance delta flag (faster / in-line / slower).</p>
+          </div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#00e5c4" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#00e5c4"/></svg></div>
+        <div class="step-card" style="--step-color: #00e5c4" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number" style="background: #00e5c4">03</div>
+              <div>
+                <div class="step-title">OPEX Calculator</div>
+                <div class="step-subtitle">Multiplies voyage days by the vessel's daily operating expenditure to get base voyage cost.</div>
+              </div>
+            </div>
+            <div style="margin-top: 14px">
+              <div class="data-sources">
+                <span class="data-pill"><span class="dot"></span>Vessel Budgets</span>
+                <span class="data-pill"><span class="dot"></span>Finance System</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual"><canvas id="canvas-step3"></canvas></div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>How it works</h4>
+            <p>The daily OPEX number already exists internally. It covers crew, insurance, maintenance, management fees, and all fixed costs of keeping the ship running. The engine takes the total voyage duration from Step 1 and multiplies by the vessel-specific (or class-average) daily OPEX rate.</p>
+            <h4>Formula</h4>
+            <div class="formula-box">Base Cost = Total Voyage Days &times; Daily OPEX Rate<br>Example: 12.5 days &times; $8,200/day = $102,500</div>
+          </div>
+        </div>
+
+        <!-- Step 4 -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#fbbf24" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#fbbf24"/></svg></div>
+        <div class="step-card" style="--step-color: #fbbf24" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number" style="background: #fbbf24">04</div>
+              <div>
+                <div class="step-title">Bunker Cost Engine</div>
+                <div class="step-subtitle">Calculates fuel cost from the vessel's consumption profile and current bunker prices.</div>
+              </div>
+            </div>
+            <div style="margin-top: 14px">
+              <div class="data-sources">
+                <span class="data-pill"><span class="dot"></span>Noon Reports</span>
+                <span class="data-pill"><span class="dot"></span>Bunker Price Feed</span>
+                <span class="data-pill"><span class="dot"></span>Performance System</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual"><canvas id="canvas-step4"></canvas></div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>How it works</h4>
+            <p>The engine takes the vessel's known consumption profile (tons per day at sea, at port, and at eco-speed) and multiplies by the quoted fuel price at the relevant bunkering port. Handling depends on charter terms: if the owner pays, it's included in the quote; if the customer pays, it's presented separately.</p>
+            <p>The spread between actual burn and quoted burn is where margin is managed during negotiations. The tool shows the operator the real number.</p>
+            <h4>Formula</h4>
+            <div class="formula-box">Bunker Cost = (Sea Days &times; Consumption at Sea + Port Days &times; Consumption in Port) &times; Fuel Price/MT<br>Example: (8d &times; 32 MT/d + 4.5d &times; 5 MT/d) &times; $580/MT = $161,820</div>
+          </div>
+        </div>
+
+        <!-- Step 5 -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#f97066" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#f97066"/></svg></div>
+        <div class="step-card" style="--step-color: #f97066" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number" style="background: #f97066">05</div>
+              <div>
+                <div class="step-title">Port Disbursements</div>
+                <div class="step-subtitle">Adds pilotage, towage, berth fees, agency fees, canal tolls, and all third-party port costs.</div>
+              </div>
+            </div>
+            <div style="margin-top: 14px">
+              <div class="data-sources">
+                <span class="data-pill"><span class="dot"></span>G/L Invoices</span>
+                <span class="data-pill"><span class="dot"></span>PDA/FDA Records</span>
+                <span class="data-pill"><span class="dot"></span>Voyage Orders</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual"><canvas id="canvas-step5"></canvas></div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>How it works</h4>
+            <p>The system reads actual disbursement invoices (PDAs and FDAs) from the general ledger, tied to specific voyage orders and vessel particulars. It maps voyage order number to G/L invoice line items to cost categories to build a realistic per-call cost.</p>
+            <p>If there's no history for a specific port, the system flags it and the user can enter an estimate or request an agent's proforma. The system reconciles totals and flags discrepancies.</p>
+            <h4>Output</h4>
+            <p><strong>Total port disbursements</strong> broken down by cost category (pilotage, towage, berth fees, mooring, agency, canal tolls, port authority charges) per port call.</p>
+          </div>
+        </div>
+
+        <!-- Market Intelligence -->
+        <div class="flow-arrow"><svg width="40" height="60"><line x1="20" y1="0" x2="20" y2="48" stroke="#38bdf8" stroke-width="2" class="pulse-line"/><polygon points="12,46 20,56 28,46" fill="#38bdf8"/></svg></div>
+        <div class="step-card" style="--step-color: #38bdf8; border-style: dashed;" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number" style="background: #38bdf8">MI</div>
+              <div>
+                <div class="step-title">Market Intelligence Layer</div>
+                <div class="step-subtitle">Overlays available tonnage, market tightness, and seasonal pricing patterns onto the cost model.</div>
+              </div>
+            </div>
+            <div style="margin-top: 14px">
+              <div class="data-sources">
+                <span class="data-pill"><span class="dot"></span>Broker Emails</span>
+                <span class="data-pill"><span class="dot"></span>Position Lists</span>
+                <span class="data-pill"><span class="dot"></span>Historical Quotes</span>
+                <span class="data-pill"><span class="dot"></span>CRM</span>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual"><canvas id="canvas-mi"></canvas></div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>Tonnage Availability</h4>
+            <p>An AI reader parses broker position list emails, extracting vessel names, open dates, and positions to build a real-time picture of available tonnage on a route. Digital broker feeds or AIS-based positioning tools can supplement this.</p>
+            <h4>Market Tightness</h4>
+            <p>When few vessels are available relative to cargo demand, the market is <strong>tight</strong> and owners have pricing power. When tonnage is plentiful, customers have leverage. Surfaced as: <strong>Tight / Balanced / Soft</strong>.</p>
+            <h4>Seasonal Patterns</h4>
+            <p>A rolling history of quoted and fixed rates for each trade lane shows where the current inquiry falls relative to seasonal norms. A Caribbean-to-Europe run prices differently in January vs. August.</p>
+          </div>
+        </div>
+
+        <!-- Final Output -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#fbbf24" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#fbbf24"/></svg></div>
+        <div class="result-total" style="margin-bottom: 24px;">
+          <div class="label">Recommended Price</div>
+          <div class="price" style="font-size: 1.8rem;">Cost Model + Market Context = Defensible Range</div>
+          <div class="range">Human reviews, adjusts, and approves before presenting to customer</div>
+        </div>
+
+        <!-- Customer Adjustment -->
+        <div class="flow-arrow"><svg width="40" height="40"><line x1="20" y1="0" x2="20" y2="30" stroke="#fbbf24" stroke-width="2" class="pulse-line"/><polygon points="12,28 20,38 28,28" fill="#fbbf24"/></svg></div>
+        <div class="step-card" style="--step-color: #fbbf24; border-style: dashed;" onclick="toggleStep(this)">
+          <div>
+            <div class="step-header">
+              <div class="step-number" style="background: #fbbf24">CT</div>
+              <div>
+                <div class="step-title">Customer Tier Adjustment</div>
+                <div class="step-subtitle">Applies relationship-based discount tiers before final quoting.</div>
+              </div>
+            </div>
+          </div>
+          <div class="step-visual" style="min-height: 120px;">
+            <div style="padding: 16px; width: 100%;">
+              <table style="width:100%; border-collapse: collapse; font-size: 0.8rem;">
+                <tr style="color: var(--accent-gold);"><th style="text-align:left;padding:4px 8px;">Tier</th><th style="text-align:left;padding:4px 8px;">Discount</th><th style="text-align:left;padding:4px 8px;">Approval</th></tr>
+                <tr style="color: var(--text-secondary);"><td style="padding:4px 8px;">Top 5</td><td style="padding:4px 8px;">X% off</td><td style="padding:4px 8px;">Auto-applied</td></tr>
+                <tr style="color: var(--text-secondary);"><td style="padding:4px 8px;">Preferred</td><td style="padding:4px 8px;">Y% off</td><td style="padding:4px 8px;">Auto-applied</td></tr>
+                <tr style="color: var(--text-secondary);"><td style="padding:4px 8px;">Standard</td><td style="padding:4px 8px;">None</td><td style="padding:4px 8px;">N/A</td></tr>
+                <tr style="color: var(--text-secondary);"><td style="padding:4px 8px;">Spot/New</td><td style="padding:4px 8px;">Market+</td><td style="padding:4px 8px;">Desk discretion</td></tr>
+              </table>
+            </div>
+          </div>
+          <div class="click-hint">Click to expand</div>
+          <div class="step-detail">
+            <h4>How it works</h4>
+            <p>Not every customer gets the same price. Long-standing relationships, volume commitments, and strategic value all factor in. The system applies tiered discounts automatically and shows the operator the customer-specific price alongside the base recommended rate.</p>
+            <p>Specific percentages are a commercial decision. The system just ensures they're applied consistently.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======= DATABASE VIEW ======= -->
+    <section class="view" id="view-databases">
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background: var(--accent-teal);"></div>Internal System</div>
+        <div class="legend-item"><div class="legend-dot" style="background: var(--accent-violet);"></div>External / Subscription</div>
+        <div class="legend-item"><div class="legend-dot" style="background: var(--accent-gold);"></div>Hybrid Source</div>
+      </div>
+
+      <div class="db-grid">
+        <div class="db-card" style="--db-color: rgba(167,139,250,0.4)">
+          <div class="db-icon" style="background: rgba(167,139,250,0.15); border-color: rgba(167,139,250,0.3); color: #a78bfa;">&#x1F4E1;</div>
+          <h3>AIS Database</h3>
+          <span class="db-type external">External Subscription</span>
+          <p>Automatic Identification System data. Every vessel broadcasts its position. Historical queries filtered by IMO/MMSI and geofenced port polygons.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">IMO_Number</span>
+              <span class="db-field">MMSI</span>
+              <span class="db-field">Position</span>
+              <span class="db-field">Speed</span>
+              <span class="db-field">Timestamp</span>
+              <span class="db-field">Port_Polygon</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Step 1 - Duration</span>
+            <span class="feed-tag">Step 2 - Benchmark</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(0,229,196,0.4)">
+          <div class="db-icon" style="background: rgba(0,229,196,0.15); border-color: rgba(0,229,196,0.3); color: #00e5c4;">&#x1F4CB;</div>
+          <h3>SOF Records</h3>
+          <span class="db-type internal">Internal System</span>
+          <p>Statements of Fact &mdash; the official records of what happened in port: berthing, cargo ops start/finish, sailing. Ground truth for port time.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Vessel_ID</span>
+              <span class="db-field">Port_Code</span>
+              <span class="db-field">Berth_Time</span>
+              <span class="db-field">Ops_Start</span>
+              <span class="db-field">Ops_End</span>
+              <span class="db-field">Sail_Time</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Step 1 - Duration</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(0,229,196,0.4)">
+          <div class="db-icon" style="background: rgba(0,229,196,0.15); border-color: rgba(0,229,196,0.3); color: #00e5c4;">&#x1F4B0;</div>
+          <h3>Finance / Vessel Budgets</h3>
+          <span class="db-type internal">Internal System</span>
+          <p>Average daily operating expenditure per vessel or class. Covers crew, insurance, maintenance, and management fees.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Vessel_ID</span>
+              <span class="db-field">Daily_OPEX</span>
+              <span class="db-field">Vessel_Class</span>
+              <span class="db-field">Budget_Year</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Step 3 - OPEX</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(0,229,196,0.4)">
+          <div class="db-icon" style="background: rgba(0,229,196,0.15); border-color: rgba(0,229,196,0.3); color: #00e5c4;">&#x26FD;</div>
+          <h3>Noon Reports / Performance</h3>
+          <span class="db-type internal">Internal System</span>
+          <p>Vessel fuel consumption data: tons per day at sea, in port, and at eco-speed. Sourced from daily noon reports.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Vessel_ID</span>
+              <span class="db-field">Consumption_Sea</span>
+              <span class="db-field">Consumption_Port</span>
+              <span class="db-field">Eco_Speed</span>
+              <span class="db-field">Fuel_Grade</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Step 4 - Bunker</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(251,191,36,0.4)">
+          <div class="db-icon" style="background: rgba(251,191,36,0.15); border-color: rgba(251,191,36,0.3); color: #fbbf24;">&#x1F4C8;</div>
+          <h3>Bunker Price Feed</h3>
+          <span class="db-type hybrid">Hybrid</span>
+          <p>Current fuel prices at bunkering ports, per fuel grade. Can be pulled from a pricing feed or entered manually at quote time.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Port_Code</span>
+              <span class="db-field">Fuel_Grade</span>
+              <span class="db-field">Price_Per_MT</span>
+              <span class="db-field">Quote_Date</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Step 4 - Bunker</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(0,229,196,0.4)">
+          <div class="db-icon" style="background: rgba(0,229,196,0.15); border-color: rgba(0,229,196,0.3); color: #00e5c4;">&#x1F9FE;</div>
+          <h3>G/L Invoices (PDA/FDA)</h3>
+          <span class="db-type internal">Internal System</span>
+          <p>Actual port disbursement invoices from the general ledger, matched to prior voyages. Proforma and final disbursement accounts.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Voyage_Order</span>
+              <span class="db-field">Port_Code</span>
+              <span class="db-field">Cost_Category</span>
+              <span class="db-field">Amount</span>
+              <span class="db-field">Invoice_ID</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Step 5 - Disbursements</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(167,139,250,0.4)">
+          <div class="db-icon" style="background: rgba(167,139,250,0.15); border-color: rgba(167,139,250,0.3); color: #a78bfa;">&#x1F4E7;</div>
+          <h3>Broker Position Lists</h3>
+          <span class="db-type external">External / AI-Parsed</span>
+          <p>Daily (sometimes hourly) emails from brokers listing which vessels are open or available in a given region. AI reader parses them automatically.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Vessel_Name</span>
+              <span class="db-field">Open_Date</span>
+              <span class="db-field">Position</span>
+              <span class="db-field">DWT</span>
+              <span class="db-field">Region</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Market Intelligence</span>
+          </div>
+        </div>
+
+        <div class="db-card" style="--db-color: rgba(0,229,196,0.4)">
+          <div class="db-icon" style="background: rgba(0,229,196,0.15); border-color: rgba(0,229,196,0.3); color: #00e5c4;">&#x1F4CA;</div>
+          <h3>Internal Quoting / CRM</h3>
+          <span class="db-type internal">Internal System</span>
+          <p>Historical quoted and fixed rates for each trade lane, plus customer tier classifications for discount logic.</p>
+          <div class="db-fields">
+            <h4>Key Fields</h4>
+            <div class="db-field-list">
+              <span class="db-field">Customer_ID</span>
+              <span class="db-field">Trade_Lane</span>
+              <span class="db-field">Quoted_Rate</span>
+              <span class="db-field">Fixed_Rate</span>
+              <span class="db-field">Customer_Tier</span>
+              <span class="db-field">Date</span>
+            </div>
+          </div>
+          <div class="feeds-to">
+            <span class="feeds-label">Feeds:</span>
+            <span class="feed-tag">Market Intelligence</span>
+            <span class="feed-tag">Customer Tiers</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======= ENGINE VIEW ======= -->
+    <section class="view" id="view-engines">
+      <div class="engine-flow">
+        <div class="engine-card" style="--engine-color: #00d4ff" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #00d4ff, #0099cc)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>Voyage Duration Engine</h3>
+            <p>Calculates loading, sea passage, and discharge time from historical AIS tracks and SOF records.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">AIS</span><span class="io-tag input">SOF</span><span class="io-tag input">Ports</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Load hrs</span><span class="io-tag output">Sea hrs</span><span class="io-tag output">Disch hrs</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">Queries AIS subscription database filtered by MMSI/IMO number and geofenced port polygons. Cross-references with SOF data to build reliable time estimates. Flags congestion when port dwell exceeds historical norms.</p>
+            <div class="formula-box">Voyage Duration = Loading Time + Sea Passage Time + Discharge Time<br>Each leg = weighted average of historical voyages (same vessel &gt; sister ships &gt; class average)</div>
+          </div>
+        </div>
+
+        <div class="engine-card" style="--engine-color: #a78bfa" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #a78bfa, #7c3aed)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 4 4-8"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>Market Benchmarking Engine</h3>
+            <p>Compares vessel performance against similar tonnage on the same trade lane using AIS market data.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">AIS Mkt</span><span class="io-tag input">DWT Range</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Benchmark</span><span class="io-tag output">Delta</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">Filters AIS data for vessels within a configurable DWT range (e.g., +/- 10%) on the same trade lane. Compares loading, transit, and discharge times to identify competitive positioning.</p>
+            <div class="formula-box">Performance Delta = Our Duration - Market Avg Duration<br>Filterable by: vessel type, flag, date range, DWT range</div>
+          </div>
+        </div>
+
+        <div class="engine-card" style="--engine-color: #00e5c4" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #00e5c4, #009988)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 9h20M8 3v18"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>OPEX Calculator</h3>
+            <p>Multiplies total voyage days by the vessel's daily operating expenditure rate.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">Voyage Days</span><span class="io-tag input">OPEX Rate</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Base Cost</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">Takes the total voyage duration from the Duration Engine and multiplies by the vessel-specific (or class-average) daily OPEX rate from Finance/Budgets.</p>
+            <div class="formula-box">Base Voyage Cost = Total Voyage Days &times; Daily OPEX<br>OPEX covers: crew, insurance, maintenance, management fees, stores</div>
+          </div>
+        </div>
+
+        <div class="engine-card" style="--engine-color: #fbbf24" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #fbbf24, #d97706)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z"/><path d="M12 6v6M9 12h6"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>Bunker Cost Engine</h3>
+            <p>Calculates fuel cost from consumption profiles and current bunker prices per fuel grade.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">Noon Rpts</span><span class="io-tag input">Prices</span><span class="io-tag input">Days</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Fuel Cost</span><span class="io-tag output">Margin</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">Uses vessel consumption profiles from noon reports: tons/day at sea, in port, and at eco-speed. Multiplies by bunker prices at the relevant port. Handles owner-pays vs. customer-pays scenarios differently.</p>
+            <div class="formula-box">Fuel Cost = (Sea Days &times; Sea Consumption + Port Days &times; Port Consumption) &times; Price/MT<br>Commercially sensitive: actual burn vs. quoted burn = margin management</div>
+          </div>
+        </div>
+
+        <div class="engine-card" style="--engine-color: #f97066" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #f97066, #dc2626)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>Port Disbursement Engine</h3>
+            <p>Aggregates historical port costs from G/L invoices matched to voyage orders.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">G/L</span><span class="io-tag input">PDA/FDA</span><span class="io-tag input">Voyage#</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Port Costs</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">Maps voyage order number to G/L invoice line items to cost categories. Reads actual disbursement invoices (PDAs and FDAs) tied to specific vessel particulars. Flags ports with no history for manual estimation.</p>
+            <div class="formula-box">Port Costs = SUM(Pilotage + Towage + Berth + Mooring + Agency + Canal + Authority)<br>Per port call, from actual historical invoices</div>
+          </div>
+        </div>
+
+        <div class="engine-card" style="--engine-color: #38bdf8" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #38bdf8, #0284c7)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><path d="M2 20h20M5 20V10l7-7 7 7v10"/><path d="M9 20v-5h6v5"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>Market Intelligence Engine</h3>
+            <p>Aggregates tonnage availability, market tightness, and seasonal pricing patterns into a market signal.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">Broker</span><span class="io-tag input">Quotes</span><span class="io-tag input">CRM</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Mkt Signal</span><span class="io-tag output">Seasonal</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">AI parses broker position list emails for available tonnage. Combines with historical quote/fix data to determine seasonal patterns. Outputs a market tightness indicator (Tight/Balanced/Soft) and a seasonal price positioning.</p>
+            <div class="formula-box">Market Signal = f(Available Tonnage, Cargo Demand, Seasonal History)<br>Output: Tight | Balanced | Soft + seasonal rate positioning</div>
+          </div>
+        </div>
+
+        <div class="engine-card" style="--engine-color: #fbbf24; border-style: dashed;" onclick="toggleEngine(this)">
+          <div class="engine-icon-wrap" style="background: linear-gradient(135deg, #fbbf24, #f59e0b)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0a1628" stroke-width="2"><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+          </div>
+          <div class="engine-info">
+            <h3>Pricing &amp; Customer Tier Engine</h3>
+            <p>Combines all cost components with market intelligence and applies customer-specific discount tiers.</p>
+          </div>
+          <div class="engine-io">
+            <div class="io-section"><h5>Inputs</h5><div class="io-tags"><span class="io-tag input">All Costs</span><span class="io-tag input">Mkt Signal</span><span class="io-tag input">CRM Tier</span></div></div>
+            <div class="io-section"><h5>Outputs</h5><div class="io-tags"><span class="io-tag output">Quote</span></div></div>
+          </div>
+          <div class="engine-detail">
+            <p style="color: var(--text-secondary); line-height: 1.7;">Sums OPEX + Bunkers + Port Disbursements for the cost floor. Layers on market intelligence to produce a recommended range. Applies customer tier discounts (Top 5, Preferred, Standard, Spot/New). The final number is always reviewed by a human before going to the customer.</p>
+            <div class="formula-box">Recommended Price = (Base OPEX + Bunker Cost + Port Costs) &times; Market Multiplier<br>Customer Price = Recommended Price &times; (1 - Tier Discount %)<br>Final = Human-approved number</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======= SIMULATOR VIEW ======= -->
+    <section class="view" id="view-simulator">
+      <div class="quote-sim">
+        <div class="sim-panel">
+          <h3>&#x26F5; Quote Simulator <span class="badge">DEMO</span></h3>
+          <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 20px;">
+            See how the pricing engine assembles a quote step by step. Select a vessel and route, then watch the calculation unfold.
+          </p>
+          <div class="sim-inputs">
+            <div class="sim-field">
+              <label>Vessel</label>
+              <select id="sim-vessel">
+                <option value="mv-atlantic">MV Atlantic Spirit (47,000 DWT)</option>
+                <option value="mv-pacific">MV Pacific Voyager (62,000 DWT)</option>
+                <option value="mv-caribbean">MV Caribbean Star (35,000 DWT)</option>
+              </select>
+            </div>
+            <div class="sim-field">
+              <label>Customer Tier</label>
+              <select id="sim-tier">
+                <option value="standard">Standard</option>
+                <option value="preferred">Preferred</option>
+                <option value="top5">Top 5</option>
+                <option value="spot">Spot / New</option>
+              </select>
+            </div>
+            <div class="sim-field">
+              <label>Load Port</label>
+              <select id="sim-load">
+                <option value="houston">Houston, TX</option>
+                <option value="santos">Santos, Brazil</option>
+                <option value="rotterdam">Rotterdam, NL</option>
+              </select>
+            </div>
+            <div class="sim-field">
+              <label>Discharge Port</label>
+              <select id="sim-discharge">
+                <option value="rotterdam">Rotterdam, NL</option>
+                <option value="houston">Houston, TX</option>
+                <option value="singapore">Singapore</option>
+              </select>
+            </div>
+            <button class="sim-btn" onclick="runSimulation()">Generate Quote</button>
+          </div>
+        </div>
+
+        <div class="sim-results" id="sim-results">
+          <div class="result-progress" id="result-progress"></div>
+          <div id="result-steps"></div>
+          <div class="result-total" id="result-total" style="display:none;"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    RC Maritime &mdash; Spot Voyage Pricing Engine &mdash; Internal Working Document
+  </footer>
+</div>
+
+<script>
+// Particles
+(function() {
+  const container = document.getElementById('particles');
+  for (let i = 0; i < 30; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    p.style.left = Math.random() * 100 + '%';
+    p.style.width = p.style.height = (1 + Math.random() * 3) + 'px';
+    p.style.animationDuration = (8 + Math.random() * 15) + 's';
+    p.style.animationDelay = Math.random() * 10 + 's';
+    p.style.background = ['#00d4ff','#00e5c4','#a78bfa','#fbbf24'][Math.floor(Math.random()*4)];
+    container.appendChild(p);
+  }
+})();
+
+// Tab switching
+document.querySelectorAll('.view-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('view-' + tab.dataset.view).classList.add('active');
+  });
+});
+
+// Step toggle
+function toggleStep(el) {
+  el.classList.toggle('expanded');
+}
+function toggleEngine(el) {
+  el.classList.toggle('expanded');
+}
+
+// Mini canvas visualizations
+function drawTimeline(canvasId) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+
+  const segments = [
+    { label: 'Load', pct: 0.2, color: '#00d4ff' },
+    { label: 'Sea Passage', pct: 0.55, color: '#a78bfa' },
+    { label: 'Discharge', pct: 0.25, color: '#00e5c4' }
+  ];
+  const barY = h/2 - 12, barH = 24, gap = 3;
+  let x = 20;
+  const totalW = w - 40;
+  ctx.font = '11px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  segments.forEach(s => {
+    const sw = totalW * s.pct - gap;
+    ctx.fillStyle = s.color;
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    ctx.roundRect(x, barY, sw, barH, 6);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0a1628';
+    ctx.fillText(s.label, x + sw/2, barY + barH/2 + 4);
+    x += sw + gap;
+  });
+}
+
+function drawBars(canvasId) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+
+  const data = [
+    { label: 'Ours', val: 0.75, color: '#a78bfa' },
+    { label: 'Market', val: 0.58, color: '#5a7194' }
+  ];
+  const labels = ['Load', 'Transit', 'Discharge'];
+  const barW = 28, groupGap = 30;
+  const startX = 40;
+  const maxH = h - 50;
+  ctx.font = '10px Inter, sans-serif';
+  ctx.textAlign = 'center';
+
+  labels.forEach((lbl, i) => {
+    const gx = startX + i * (barW * 2 + groupGap + 10);
+    data.forEach((d, j) => {
+      const bh = maxH * (d.val - Math.random()*0.2);
+      const bx = gx + j * (barW + 4);
+      const by = h - 25 - bh;
+      ctx.fillStyle = d.color;
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, barW, bh, 4);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    });
+    ctx.fillStyle = '#5a7194';
+    ctx.fillText(lbl, gx + barW + 2, h - 8);
+  });
+  // Legend
+  ctx.fillStyle = '#a78bfa'; ctx.fillRect(w-100, 10, 10, 10);
+  ctx.fillStyle = '#94a8c7'; ctx.font = '9px Inter'; ctx.textAlign = 'left';
+  ctx.fillText('Ours', w-86, 19);
+  ctx.fillStyle = '#5a7194'; ctx.fillRect(w-100, 26, 10, 10);
+  ctx.fillText('Market', w-86, 35);
+}
+
+function drawGauge(canvasId, value, color) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+
+  const cx = w/2, cy = h/2 + 10, r = Math.min(w,h)/2 - 20;
+  ctx.lineWidth = 10; ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 2*Math.PI); ctx.stroke();
+  ctx.strokeStyle = color; ctx.globalAlpha = 0.8;
+  ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * value); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color; ctx.font = 'bold 18px JetBrains Mono';
+  ctx.textAlign = 'center'; ctx.fillText(Math.round(value*100) + '%', cx, cy + 6);
+  ctx.fillStyle = '#5a7194'; ctx.font = '10px Inter';
+  ctx.fillText('of voyage cost', cx, cy + 22);
+}
+
+function drawFuelBars(canvasId) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+
+  const items = [
+    { label: 'At Sea', val: 32, color: '#fbbf24' },
+    { label: 'In Port', val: 5, color: '#f97066' },
+    { label: 'Eco', val: 22, color: '#00e5c4' }
+  ];
+  const maxVal = 35, barH = 20, gap = 16, startY = 20;
+  ctx.font = '10px Inter, sans-serif';
+  items.forEach((item, i) => {
+    const y = startY + i * (barH + gap);
+    ctx.fillStyle = '#5a7194'; ctx.textAlign = 'left';
+    ctx.fillText(item.label, 10, y - 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.beginPath(); ctx.roundRect(10, y, w-20, barH, 4); ctx.fill();
+    ctx.fillStyle = item.color; ctx.globalAlpha = 0.7;
+    const bw = (w-20) * (item.val/maxVal);
+    ctx.beginPath(); ctx.roundRect(10, y, bw, barH, 4); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#0a1628';
+    ctx.font = 'bold 11px JetBrains Mono'; ctx.textAlign = 'center';
+    ctx.fillText(item.val + ' MT/d', 10 + bw/2, y + barH/2 + 4);
+    ctx.font = '10px Inter, sans-serif';
+  });
+}
+
+function drawPieChart(canvasId) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+
+  const slices = [
+    { label: 'Pilotage', pct: 0.25, color: '#f97066' },
+    { label: 'Towage', pct: 0.2, color: '#fbbf24' },
+    { label: 'Berth', pct: 0.18, color: '#00d4ff' },
+    { label: 'Agency', pct: 0.15, color: '#a78bfa' },
+    { label: 'Other', pct: 0.22, color: '#00e5c4' }
+  ];
+  const cx = w/2, cy = h/2, r = Math.min(w,h)/2 - 25;
+  let angle = -Math.PI/2;
+  slices.forEach(s => {
+    const endAngle = angle + 2*Math.PI*s.pct;
+    ctx.beginPath(); ctx.moveTo(cx,cy);
+    ctx.arc(cx, cy, r, angle, endAngle);
+    ctx.fillStyle = s.color; ctx.globalAlpha = 0.7; ctx.fill();
+    const midA = angle + (endAngle-angle)/2;
+    const lx = cx + Math.cos(midA)*(r*0.65), ly = cy + Math.sin(midA)*(r*0.65);
+    ctx.globalAlpha = 1; ctx.fillStyle = '#0a1628';
+    ctx.font = '9px Inter'; ctx.textAlign = 'center';
+    ctx.fillText(s.label, lx, ly + 4);
+    angle = endAngle;
+  });
+}
+
+function drawMarketWave(canvasId) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr;
+  canvas.height = canvas.offsetHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+
+  // Seasonal wave
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.globalAlpha = 0.7;
+  ctx.beginPath();
+  for (let x = 0; x < w; x++) {
+    const y = h/2 + Math.sin(x/40)*20 + Math.sin(x/80)*15;
+    x === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+  // Current position marker
+  const mx = w * 0.65, my = h/2 + Math.sin(mx/40)*20 + Math.sin(mx/80)*15;
+  ctx.globalAlpha = 1; ctx.fillStyle = '#fbbf24';
+  ctx.beginPath(); ctx.arc(mx, my, 6, 0, 2*Math.PI); ctx.fill();
+  ctx.fillStyle = '#94a8c7'; ctx.font = '10px Inter'; ctx.textAlign = 'center';
+  ctx.fillText('Current', mx, my - 14);
+  // Labels
+  const months = ['Jan','Mar','May','Jul','Sep','Nov'];
+  ctx.fillStyle = '#5a7194'; ctx.font = '9px Inter';
+  months.forEach((m,i) => ctx.fillText(m, 20 + i*(w-40)/5, h-8));
+  // Tight/Soft bands
+  ctx.globalAlpha = 0.1;
+  ctx.fillStyle = '#f97066'; ctx.fillRect(0,0,w,h/3);
+  ctx.fillStyle = '#00e5c4'; ctx.fillRect(0,h*2/3,w,h/3);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#f97066'; ctx.font = '9px Inter'; ctx.textAlign = 'right';
+  ctx.fillText('Tight', w-8, 16);
+  ctx.fillStyle = '#00e5c4';
+  ctx.fillText('Soft', w-8, h-16);
+}
+
+// Init canvases on load
+function initCanvases() {
+  drawTimeline('canvas-step1');
+  drawBars('canvas-step2');
+  drawGauge('canvas-step3', 0.35, '#00e5c4');
+  drawFuelBars('canvas-step4');
+  drawPieChart('canvas-step5');
+  drawMarketWave('canvas-mi');
+}
+window.addEventListener('load', initCanvases);
+window.addEventListener('resize', initCanvases);
+
+// ======= SIMULATOR =======
+const vesselData = {
+  'mv-atlantic': { name: 'MV Atlantic Spirit', dwt: 47000, opex: 7800, seaCons: 28, portCons: 4.5 },
+  'mv-pacific': { name: 'MV Pacific Voyager', dwt: 62000, opex: 9200, seaCons: 35, portCons: 5.5 },
+  'mv-caribbean': { name: 'MV Caribbean Star', dwt: 35000, opex: 6500, seaCons: 22, portCons: 3.8 }
+};
+const routes = {
+  'houston-rotterdam': { seaDays: 12, loadHrs: 28, dischHrs: 24, dist: 5100, bunkerPort: 'Houston', fuelPrice: 595, loadDisb: 45000, dischDisb: 52000, market: 'balanced' },
+  'houston-singapore': { seaDays: 22, loadHrs: 28, dischHrs: 18, dist: 9500, bunkerPort: 'Houston', fuelPrice: 595, loadDisb: 45000, dischDisb: 38000, market: 'tight' },
+  'santos-rotterdam': { seaDays: 14, loadHrs: 36, dischHrs: 24, dist: 5800, bunkerPort: 'Santos', fuelPrice: 620, loadDisb: 55000, dischDisb: 52000, market: 'soft' },
+  'santos-houston': { seaDays: 10, loadHrs: 36, dischHrs: 30, dist: 4200, bunkerPort: 'Santos', fuelPrice: 620, loadDisb: 55000, dischDisb: 48000, market: 'balanced' },
+  'santos-singapore': { seaDays: 24, loadHrs: 36, dischHrs: 18, dist: 10200, bunkerPort: 'Santos', fuelPrice: 620, loadDisb: 55000, dischDisb: 38000, market: 'tight' },
+  'rotterdam-houston': { seaDays: 11, loadHrs: 22, dischHrs: 30, dist: 5100, bunkerPort: 'Rotterdam', fuelPrice: 570, loadDisb: 52000, dischDisb: 48000, market: 'balanced' },
+  'rotterdam-singapore': { seaDays: 18, loadHrs: 22, dischHrs: 18, dist: 8400, bunkerPort: 'Rotterdam', fuelPrice: 570, loadDisb: 52000, dischDisb: 38000, market: 'soft' }
+};
+const tierDiscounts = { 'standard': 0, 'preferred': 0.03, 'top5': 0.06, 'spot': -0.02 };
+
+function runSimulation() {
+  const vessel = vesselData[document.getElementById('sim-vessel').value];
+  const loadPort = document.getElementById('sim-load').value;
+  const dischPort = document.getElementById('sim-discharge').value;
+  const tier = document.getElementById('sim-tier').value;
+
+  if (loadPort === dischPort) {
+    alert('Load and discharge ports must be different.');
+    return;
+  }
+
+  const routeKey = loadPort + '-' + dischPort;
+  const route = routes[routeKey];
+  if (!route) {
+    alert('No route data for this combination. Try Houston > Rotterdam.');
+    return;
+  }
+
+  const resultsEl = document.getElementById('sim-results');
+  const progressEl = document.getElementById('result-progress');
+  const stepsEl = document.getElementById('result-steps');
+  const totalEl = document.getElementById('result-total');
+
+  resultsEl.classList.add('visible');
+  stepsEl.innerHTML = '';
+  totalEl.style.display = 'none';
+
+  // Calculations
+  const portDays = (route.loadHrs + route.dischHrs) / 24;
+  const totalDays = route.seaDays + portDays;
+  const opexCost = totalDays * vessel.opex;
+  const fuelCost = (route.seaDays * vessel.seaCons + portDays * vessel.portCons) * route.fuelPrice;
+  const portCosts = route.loadDisb + route.dischDisb;
+  const totalCost = opexCost + fuelCost + portCosts;
+
+  const marketMultipliers = { tight: 1.18, balanced: 1.10, soft: 1.04 };
+  const recommended = totalCost * marketMultipliers[route.market];
+  const discount = tierDiscounts[tier];
+  const customerPrice = recommended * (1 - discount);
+
+  const steps = [
+    { label: 'Voyage Duration', value: totalDays.toFixed(1) + ' days', detail: `Sea: ${route.seaDays}d | Load: ${(route.loadHrs/24).toFixed(1)}d | Disch: ${(route.dischHrs/24).toFixed(1)}d`, color: '#00d4ff' },
+    { label: 'Market Benchmark', value: route.market.charAt(0).toUpperCase() + route.market.slice(1) + ' Market', detail: `${route.dist} nm | Comparable DWT range analyzed`, color: '#a78bfa' },
+    { label: 'OPEX Cost', value: '$' + opexCost.toLocaleString(), detail: `${totalDays.toFixed(1)} days x $${vessel.opex.toLocaleString()}/day`, color: '#00e5c4' },
+    { label: 'Bunker Cost', value: '$' + Math.round(fuelCost).toLocaleString(), detail: `${vessel.seaCons} MT/d at sea, ${vessel.portCons} MT/d in port @ $${route.fuelPrice}/MT (${route.bunkerPort})`, color: '#fbbf24' },
+    { label: 'Port Disbursements', value: '$' + portCosts.toLocaleString(), detail: `Load port: $${route.loadDisb.toLocaleString()} | Disch port: $${route.dischDisb.toLocaleString()}`, color: '#f97066' },
+    { label: 'Market Adjustment', value: 'x' + marketMultipliers[route.market].toFixed(2), detail: `Market is ${route.market} — ${route.market === 'tight' ? 'owner pricing power' : route.market === 'soft' ? 'customer leverage' : 'neutral conditions'}`, color: '#38bdf8' }
+  ];
+
+  // Progress bar
+  progressEl.innerHTML = steps.map(() => '<div class="progress-step"><div class="fill"></div></div>').join('');
+  const progressSteps = progressEl.querySelectorAll('.progress-step');
+
+  // Animate steps
+  steps.forEach((step, i) => {
+    setTimeout(() => {
+      progressSteps[i].classList.add('done');
+      const card = document.createElement('div');
+      card.className = 'result-step-card';
+      card.innerHTML = `
+        <div class="rs-header">
+          <span class="rs-label"><span class="num" style="background: ${step.color}22; color: ${step.color}">${i+1}</span>${step.label}</span>
+          <span class="rs-value" style="color: ${step.color}">${step.value}</span>
+        </div>
+        <div class="rs-detail">${step.detail}</div>
+      `;
+      stepsEl.appendChild(card);
+      requestAnimationFrame(() => card.classList.add('visible'));
+
+      // Show total after last step
+      if (i === steps.length - 1) {
+        setTimeout(() => {
+          const tierLabel = { standard: 'Standard (no discount)', preferred: 'Preferred (-3%)', top5: 'Top 5 (-6%)', spot: 'Spot/New (+2%)' };
+          const mktClass = route.market;
+          totalEl.innerHTML = `
+            <div class="label">Recommended Quote</div>
+            <div class="price">$${Math.round(customerPrice).toLocaleString()}</div>
+            <div class="range">Cost Floor: $${Math.round(totalCost).toLocaleString()} | Base Recommended: $${Math.round(recommended).toLocaleString()}</div>
+            <div class="range" style="margin-top:6px;">Customer Tier: ${tierLabel[tier]}</div>
+            <div class="market-indicator ${mktClass}">
+              ${mktClass === 'tight' ? '&#9650;' : mktClass === 'soft' ? '&#9660;' : '&#9670;'}
+              Market: ${mktClass.charAt(0).toUpperCase() + mktClass.slice(1)}
+            </div>
+          `;
+          totalEl.style.display = 'block';
+        }, 400);
+      }
+    }, (i + 1) * 600);
+  });
+}
+</script>
+</body>
+</html>
